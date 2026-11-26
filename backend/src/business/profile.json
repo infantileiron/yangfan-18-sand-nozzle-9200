@@ -1,0 +1,45 @@
+{
+  "title": "流屿沙绘·落砂喷嘴工况归并",
+  "subtitle": "按稳定落砂轨迹建立可共用的工况，挑选每个系列的保留标样。",
+  "team": "流屿沙绘道具组，5 人，为桌面沙绘台设计可更换落砂嘴。",
+  "workflow": "制作者按编号把试验线逐张摆开。宽度相近的喷嘴常被归为同等工况，再逐支验证换嘴后的轨迹。",
+  "pain_points": ["粗细、断点、偏移和落料量须综合评估。", "窄线试样密集，粗线变化较大，单一近邻半径容易拆错组。", "同一喷嘴偶发堵塞时，单条极端轨迹不能代表整支喷嘴。"],
+  "upstream": "每次在固定台速和同一粒径条件下测出的平均线宽、断线率、侧偏及 10 秒落砂重量。",
+  "downstream": "道具组按代表试带归并同工况喷嘴，轨迹失稳的喷嘴单独清嘴复跑。",
+  "labels": {"datasets": "试带记录", "runs": "工况提取", "results": "轨迹分组", "handoff": "喷嘴装配交接", "input": "落砂试跑", "action": "留标样、归并及复跑"},
+  "algorithm": "稳健缩放的 OPTICS 密度聚类与代表试带",
+  "method": "将线宽、断线率、侧偏和重量按各自四分位距缩放，排除四分位距为零的指标。在同一台速和粒径的试带上拟合 OPTICS，以 xi 从可达距离的斜率提取工况。设最大邻域距离 1.2、最少 6 近邻和 12 条每簇。每簇选择簇内欧式总距离最小的实测标样。噪声行展示最近标样距离。喷嘴至少 3 次试跑且全部落同一非噪声簇，才进入归并候选。",
+  "seed_name": "流屿_粗细试带_2026-11-25.csv",
+  "scenario": ["08:40 工位交来流屿_粗细试带_2026-11-25.csv。", "08:50 确认 6 支喷嘴在同一 14 mm/s 台速和 100 目材料下的 63 条试带。", "09:05 用 xi 0.08 提取轨迹工况。", "09:10 对比 LY-N01 和 LY-N02 的同簇代表试带。", "09:20 单独打开 LY-N06-R03，核对粗线高断线率及噪声标记。", "09:35 输出喷嘴归并建议，LY-N06 先清嘴复跑。", "10:10 根据已签发清单保留标样与实测工况。"],
+  "columns": [
+    {"key": "sample_id", "label": "试带编号", "type": "text"},
+    {"key": "nozzle", "label": "喷嘴编号", "type": "text"},
+    {"key": "table_speed", "label": "移动台速度（mm/s）", "type": "number", "min": 1, "max": 100},
+    {"key": "mesh", "label": "落砂目数", "type": "number", "min": 20, "max": 400},
+    {"key": "line_mm", "label": "平均线宽（mm）", "type": "number", "min": 0.1, "max": 25},
+    {"key": "skip_pct", "label": "断线率（%）", "type": "number", "min": 0, "max": 100},
+    {"key": "offset_mm", "label": "最大侧偏（mm）", "type": "number", "min": 0, "max": 30},
+    {"key": "mass_g", "label": "10 秒落砂（g）", "type": "number", "min": 0, "max": 200}
+  ],
+  "parameter": {"key": "xi", "label": "可达距离最小斜率 xi", "default": 0.08, "min": 0.03, "max": 0.3, "step": 0.01, "description": "xi 较大时仅从更陡的可达距离边界提取工况。"},
+  "result_columns": [
+    {"key": "sample_id", "label": "试带编号"},
+    {"key": "nozzle", "label": "喷嘴"},
+    {"key": "cluster", "label": "工况编号"},
+    {"key": "line_mm", "label": "平均线宽（mm）"},
+    {"key": "skip_pct", "label": "断线率（%）"},
+    {"key": "representative", "label": "对应标样编号"},
+    {"key": "representative_distance", "label": "与标样的缩放距离"},
+    {"key": "decision", "label": "处置"}
+  ],
+  "chart": {"key": "representative_distance", "label": "各试带距标样的特征距离"},
+  "verification": {
+    "path": "/api/domain/nozzle-consolidation/{run_id}",
+    "assertions": [
+      {"sample_id": "LY-N01-R01", "key": "cluster", "value": "工况-01"},
+      {"sample_id": "LY-N02-R01", "key": "cluster", "value": "工况-01"},
+      {"sample_id": "LY-N06-R03", "key": "decision", "value": "异常复跑"},
+      {"sample_id": "LY-N06-R03", "key": "representative_distance", "min": 5}
+    ]
+  }
+}
