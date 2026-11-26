@@ -19,7 +19,17 @@
 
 **稳健缩放的 OPTICS 密度聚类与代表试带**
 
-将线宽、断线率、侧偏和重量按各自四分位距缩放，排除四分位距为零的指标。在同一台速和粒径的试带上拟合 OPTICS，以 xi 从可达距离的斜率提取工况。设最大邻域距离 1.2、最少 6 近邻和 12 条每簇。每簇选择簇内欧式总距离最小的实测标样。噪声行展示最近标样距离。喷嘴至少 3 次试跑且全部落同一非噪声簇，才进入归并候选。
+试带先按 `(table_speed, mesh)` 即台速与落砂目数分区，聚类和喷嘴归并都只在同一条件内进行，不同条件互不串号。每个条件内将线宽、断线率、侧偏和重量按各自四分位距缩放，排除四分位距为零的指标，再拟合 OPTICS，以 xi 从可达距离的斜率提取工况。设最大邻域距离 1.2、最少 6 近邻和 12 条每簇。每簇选择簇内欧式总距离最小的实测标样。噪声行展示最近标样距离。喷嘴至少 3 次试跑且全部落同一非噪声簇，才进入归并候选。单份数据可含多个台速/目数条件，每个条件独立聚类并各自维护编号。
+
+### 跨批喷嘴编号注册表
+
+补测复测试带随批提交，现场仍按编号换嘴。系统在每个台速/目数条件下维护一份只追加的喷嘴编号注册表（`nozzle_registry`），通过编号切换事务（`nozzle_cutovers`）落库：
+
+- **证据一一对应才续号**：新批工况与上一生效版本依靠共享的试带编号（`sample_id`，跨批稳定）做对应。能与唯一旧编号一一对应判 `reuse` 沿用旧号；一支拆成多支判 `split`、多支并成一支判 `merge`、对不上或证据不唯一判 `unclear`，后三种都另发不冲突的新号。各批按各自四分位距缩放、特征尺度不一致，因此特征距离只作诊断，不参与裁决。
+- **晚算完的早批不盖已生效结果**：切换在条件级写锁内串行读取最新版本；请求可带 `base_version` 做乐观锁（CAS），版本过期则整事务回滚为 `rolled_back`，注册表保持上一版，现场照旧版换嘴。
+- **同批补测重试不重复领号**：以 `(数据校验和, 条件)` 为幂等键，命中已生效切换即原样返回（`replayed=true`），不再发新号。
+- **已签发交接单按当时标样查**：注册表每次成功切换只追加新版本、不改写历史；交接单在签发时固化所选样本与标样，后续改号不影响已签发内容，可用版本号回溯当时标样。
+
 
 种子文件名为 `流屿_粗细试带_2026-11-25.csv`。CSV 按下表顺序提供字段，最多 5,000 行。样本编号在同一数据版本内唯一。服务用规范化行内容的 SHA-256 对导入去重并保留实际计算所用的输入版本。
 
@@ -77,7 +87,10 @@ API 使用 `http://127.0.0.1:19457`，接口定义为 `/openapi.json`。数据�
 | 导入数据 | `POST /api/datasets` | JSON 包含 `name` 与完整 CSV 字符串 `csv` |
 | 创建计算 | `POST /api/runs` | JSON 包含 `dataset_id`、`label`、`parameter`，返回计算 ID |
 | 取结果 | `GET /api/runs/{run_id}` | 等待 `succeeded` 或 `failed`，完成后附加 `/csv` 下载结果 |
-| 查业务交接建议 | `GET /api/domain/nozzle-consolidation/{run_id}` | 返回项目专用的工位、样本或处置摘要 |
+| 查业务交接建议 | `GET /api/domain/nozzle-consolidation/{run_id}` | 返回项目专用的工位、样本或处置摘要（按台速/目数分区） |
+| 切换喷嘴编号 | `POST /api/domain/runs/{run_id}/cutover` | JSON 含 `table_speed`、`mesh`，可选 `base_version` 做 CAS；按试带证据续号或发新号，失败回滚 |
+| 查编号注册表 | `GET /api/domain/nozzle-registry` | 可选 `table_speed`、`mesh`、`version` 过滤；默认返回各条件最新生效版本，指定版本回溯当时标样 |
+| 查切换事务 | `GET /api/domain/cutovers` | 生效与回滚的编号切换均留痕，含幂等键与裁决明细 |
 | 签审 | `POST /api/runs/{run_id}/review` | JSON 包含 `decision`、`samples`、`note` |
 | 下载交接单 | `GET /api/runs/{run_id}/handoff.csv` | 签发后可下载，包含选中样本与交接记录 |
 | 查审计 | `GET /api/audit` | 最近 100 条业务变更 |
@@ -101,5 +114,17 @@ curl -fsS "$API/api/datasets" -H "Authorization: Bearer $TOKEN"
 - 本地开发可以先用 Compose 单独启动 `db` 和 `redis`，再在 `backend` 中按 `requirements.txt` 安装 Python 3.11 依赖。通过 `DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`JWT_ISSUER` 和可写的 `ARTIFACTS_DIR` 配置进程，运行 `uvicorn src.main:app --port 8000` 与 `python -m src.worker`。开发机的 Redis 可使用本地实例或为容器配置临时回环端口。
 - `docker compose down` 停止本项目服务并保留数据卷。需要清空模拟数据时手动执行 `docker compose down -v --remove-orphans`。
 - 业务示例均为模拟数据。模型输出供交接与现场复核。项目授权沿用工作区及交付方约定。
+
+## 测试
+
+领域纯逻辑、编号切换服务、多条件分区、并发串行化、HTTP 接口与交接单不可变均有 pytest 覆盖，使用 SQLite 临时库与 mock Redis，不依赖 Docker：
+
+```sh
+cd backend
+pip install -r requirements-dev.txt
+pytest
+```
+
+测试覆盖的关键口径：`reuse/split/merge/unclear` 裁决与新号不冲突、同批补测重试幂等不重复领号、`base_version` 过期则整事务回滚不覆盖已生效编号、并发切换版本连续且历史只追加、已签发交接单在后续改号后逐字节不变。
 
 [验收记录](../../test-artifacts/yangfan-18-sand-nozzle/TESTING.md)

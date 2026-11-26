@@ -30,3 +30,10 @@ class ReviewRequest(Request):
     decision: Decision
     samples: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=120)]], Field(max_length=500)]
     note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=1000)]
+
+
+class CutoverRequest(Request):
+    # 台速/目数锁定要切换的条件；可选 base_version 做 CAS，过期则回滚不覆盖。
+    table_speed: FiniteFloat
+    mesh: Annotated[int, Field(ge=20, le=400)]
+    base_version: Annotated[int | None, Field(ge=0)] = None

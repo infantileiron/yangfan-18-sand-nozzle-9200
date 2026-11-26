@@ -17,3 +17,8 @@ class Stage(str, Enum):
 class Decision(str, Enum):
     APPROVE = "approve"
     HOLD = "hold"
+
+
+class CutoverStatus(str, Enum):
+    EFFECTIVE = "effective"
+    ROLLED_BACK = "rolled_back"
